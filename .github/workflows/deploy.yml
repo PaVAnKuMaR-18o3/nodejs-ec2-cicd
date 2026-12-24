@@ -1,0 +1,51 @@
+
+name: Deploy Node.js to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test --if-present
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            if [ ! -d ~/app/.git ]; then
+              git clone https://github.com/PaVAnKuMaR-18o3/nodejs-ec2-cicd.git ~/app
+            fi
+            cd ~/app
+            git fetch origin main
+            git reset --hard origin/main
+            npm ci --omit=dev
+            pm2 reload api --update-env || pm2 start server.js --name api
+            pm2 save
+            sleep 3
+            curl -fsS http://localhost:3000/health
